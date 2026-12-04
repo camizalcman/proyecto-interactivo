@@ -101,6 +101,10 @@ let segundosTotal = CONFIG.CRONOMETRO_SEGUNDOS;
 let segundosRestantes = CONFIG.CRONOMETRO_SEGUNDOS;
 let corriendo = false;
 let intervaloId = null;
+// Momento (performance.now) en que termina el tiempo. Lo que falta se calcula
+// contra el reloj real en cada tic: así un setInterval demorado (equipo
+// ocupado con MediaPipe) no hace que el minuto dure más de 60 segundos.
+let finCronometroMs = 0;
 let countdownActivo = false;
 let temporizadorFelicitaciones = null;
 let temporizadorTiempoTerminado = null;
@@ -240,13 +244,14 @@ function iniciarCronometro() {
 
   mostrarCountdown(() => {
     segundosRestantes = segundosTotal;
+    finCronometroMs = performance.now() + segundosTotal * 1000;
     corriendo = true;
     avisoDiezDisparado = false;
     renderizar();
 
     clearInterval(intervaloId);
     intervaloId = setInterval(() => {
-      segundosRestantes -= TIC_MS / 1000;
+      segundosRestantes = (finCronometroMs - performance.now()) / 1000;
       if (segundosRestantes <= 0) {
         segundosRestantes = 0;
         corriendo = false;
