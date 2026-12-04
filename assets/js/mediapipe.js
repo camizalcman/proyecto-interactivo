@@ -39,11 +39,15 @@ let ultimoLogFinalizar = null;
 // ─────────────────────────────────────────────────────────────
 const DEBUG_GESTOS = /(^|[?&])debug/.test(location.search);
 let debugUltimaLinea = '';
-let debugGestos = null;
+let debugGestos = null;      // línea de los dedos y el gesto
+let debugRendimiento = null; // línea de fps y tiempos por frame
 
 if (DEBUG_GESTOS) {
-  debugGestos = document.createElement('div');
-  Object.assign(debugGestos.style, {
+  const panelDebug = document.createElement('div');
+  debugGestos      = document.createElement('div');
+  debugRendimiento = document.createElement('div');
+  panelDebug.append(debugRendimiento, debugGestos);
+  Object.assign(panelDebug.style, {
     position:      'fixed',
     left:          'calc(var(--ancho-panel) + 10px)', // a la derecha del panel de gestos
     bottom:        '10px',
@@ -55,7 +59,48 @@ if (DEBUG_GESTOS) {
     pointerEvents: 'none',
     zIndex:        '2147483647',
   });
-  document.body.appendChild(debugGestos);
+  document.body.appendChild(panelDebug);
+}
+
+// ─────────────────────────────────────────────────────────────
+// MEDICIÓN DE RENDIMIENTO (solo con ?debug)
+// Una vez por segundo muestra, arriba de la línea de los dedos:
+//   fps        → cuántos frames procesó MediaPipe en el último segundo
+//   mediapipe  → ms promedio de hands.send (detección + onResults)
+//   onResults  → ms promedio de nuestra lógica (gestos + dibujo)
+// Sirve para comparar el antes y el después de cada optimización.
+// ─────────────────────────────────────────────────────────────
+const INTERVALO_MEDICION_MS = 1000;
+const medicion = { frames: 0, msMediapipe: 0, msLogica: 0, inicio: performance.now() };
+
+function registrarMedicion(msMediapipe, msLogica) {
+  medicion.frames++;
+  medicion.msMediapipe += msMediapipe;
+  medicion.msLogica    += msLogica;
+
+  const ahora = performance.now();
+  const transcurrido = ahora - medicion.inicio;
+  if (transcurrido < INTERVALO_MEDICION_MS) return;
+
+  const n = medicion.frames;
+  const linea = `fps ${(n * 1000 / transcurrido).toFixed(1)}  `
+    + `mediapipe ${(medicion.msMediapipe / n).toFixed(1)} ms  `
+    + `onResults ${(medicion.msLogica / n).toFixed(2)} ms`;
+  debugRendimiento.textContent = linea;
+  console.log('[rendimiento]', linea);
+
+  medicion.frames = 0;
+  medicion.msMediapipe = 0;
+  medicion.msLogica = 0;
+  medicion.inicio = ahora;
+}
+
+// Envuelve onResults para medir cuánto tarda nuestra lógica en cada frame.
+let msUltimoOnResults = 0;
+function onResultsMedido(results) {
+  const inicio = performance.now();
+  onResults(results);
+  msUltimoOnResults = performance.now() - inicio;
 }
 
 function actualizarDebugGestos(landmarks, gestoActual) {
@@ -93,7 +138,7 @@ function onResults(results) {
     felicitacionDisparada = false;
     thumbsupFrames.fill(0); // sin mano, el pulgar arriba vuelve a cero
     estado.textContent = 'Mostrá tu mano a la cámara';
-    if (DEBUG_GESTOS) debugGestos.textContent = 'sin manos';
+    if (DEBUG_GESTOS) { debugGestos.textContent = 'sin manos'; debugUltimaLinea = ''; }
     return;
   }
 
@@ -433,12 +478,19 @@ hands.setOptions({
                                                             // trackeando una mano ya detectada
 });
 
-hands.onResults(onResults);
+// Sin ?debug se usa onResults directo: la medición no agrega nada al juego normal.
+hands.onResults(DEBUG_GESTOS ? onResultsMedido : onResults);
 
 // INICIALIZAR LA CÁMARA CON CAMERA UTILS
 const camera = new Camera(video, {
   onFrame: async () => {
+    if (!DEBUG_GESTOS) {
+      await hands.send({ image: video });
+      return;
+    }
+    const inicio = performance.now();
     await hands.send({ image: video });
+    registrarMedicion(performance.now() - inicio, msUltimoOnResults);
   },
   width: CONFIG.CAMARA_ANCHO,   // resolución del stream de la cámara
   height: CONFIG.CAMARA_ALTO    // 720p es suficiente para esta etapa
