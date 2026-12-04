@@ -23,11 +23,29 @@ const octx          = canvasOverlay.getContext('2d');
 // (no a toda la ventana: a la derecha está el panel fijo de gestos)
 const contenedor = document.getElementById('contenedor');
 
+// Cambiarle el tamaño a un canvas lo borra entero. Para no perder el dibujo
+// (por ejemplo al poner pantalla completa con F11 en medio de una partida), se
+// copia antes y se vuelve a pegar en la misma posición. La capa de interfaz no
+// hace falta copiarla: se redibuja en cada frame.
 function ajustarCanvas() {
+  const ancho = contenedor.clientWidth;
+  const alto  = contenedor.clientHeight;
+  if (canvas.width === ancho && canvas.height === alto) return;
+
+  let copia = null;
+  if (canvas.width > 0 && canvas.height > 0) {
+    copia = document.createElement('canvas');
+    copia.width  = canvas.width;
+    copia.height = canvas.height;
+    copia.getContext('2d').drawImage(canvas, 0, 0);
+  }
+
   [canvas, canvasOverlay].forEach(c => {
-    c.width  = contenedor.clientWidth;
-    c.height = contenedor.clientHeight;
+    c.width  = ancho;
+    c.height = alto;
   });
+
+  if (copia) ctx.drawImage(copia, 0, 0);
 }
 
 ajustarCanvas();
