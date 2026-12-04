@@ -137,7 +137,7 @@ function onResults(results) {
     felicitacionesFrames = 0;
     felicitacionDisparada = false;
     thumbsupFrames.fill(0); // sin mano, el pulgar arriba vuelve a cero
-    estado.textContent = 'Mostrá tu mano a la cámara';
+    ponerEstado('Mostrá tu mano a la cámara');
     if (DEBUG_GESTOS) { debugGestos.textContent = 'sin manos'; debugUltimaLinea = ''; }
     return;
   }
@@ -235,8 +235,7 @@ function onResults(results) {
     const y = suavizado[slot].y;
 
     cursores[slot].style.display = 'block';
-    cursores[slot].style.left = x + 'px';
-    cursores[slot].style.top  = y + 'px';
+    moverElemento(cursores[slot], x, y, true);
     cursores[slot].style.borderColor = colorActual;
 
     // Si hay un gesto de "L" (finalizar), ningún dedo acciona dibujar/borrar:
@@ -347,8 +346,7 @@ return; // este frame la mano se dedicó a la paleta
       // Anillo de carga (más chico que el del borrador), con el color actual
       const anilloD = anillosDibujo[slot];
       anilloD.svg.style.display = 'block';
-      anilloD.svg.style.left = (x - anilloD.R) + 'px';
-      anilloD.svg.style.top  = (y - anilloD.R) + 'px';
+      moverElemento(anilloD.svg, x - anilloD.R, y - anilloD.R, false);
       anilloD.progreso.setAttribute('stroke', colorActual);
       anilloD.progreso.setAttribute('stroke-dashoffset', anilloD.C * (1 - cargaDibujo[slot].progreso));
 
@@ -401,8 +399,7 @@ return; // este frame la mano se dedicó a la paleta
       // Movemos el anillo de carga con la mano y actualizamos el relleno
       const anillo = anillosCarga[slot];
       anillo.svg.style.display = 'block';
-      anillo.svg.style.left = (x - CONFIG.RADIO_BORRADO) + 'px';
-      anillo.svg.style.top  = (y - CONFIG.RADIO_BORRADO) + 'px';
+      moverElemento(anillo.svg, x - CONFIG.RADIO_BORRADO, y - CONFIG.RADIO_BORRADO, false);
       anillo.progreso.setAttribute('stroke-dashoffset', anillo.C * (1 - cargaBorrador[slot].progreso));
 
       // ¿Se completó la carga? Recién acá se vuelve borrador de verdad
@@ -410,8 +407,7 @@ return; // este frame la mano se dedicó a la paleta
         anillo.svg.style.display = 'none';
         cursores[slot].style.display = 'none';
         cursorBorrador.style.display = 'block';
-        cursorBorrador.style.left    = x + 'px';
-        cursorBorrador.style.top     = y + 'px';
+        moverElemento(cursorBorrador, x, y, true);
 
         ctx.save();
         ctx.globalCompositeOperation = 'destination-out';
@@ -460,7 +456,7 @@ return; // este frame la mano se dedicó a la paleta
   // así queda por encima de los trazos y nunca se acumula.
   dibujarPaleta();
 
-  estado.textContent = paletaVisible ? 'Elegí un color' : 'Dibujando...';
+  ponerEstado(paletaVisible ? 'Elegí un color' : 'Dibujando...');
 }
 
 // INICIALIZAR MEDIAPIPE HANDS
@@ -498,9 +494,9 @@ const camera = new Camera(video, {
 
 camera.start()
   .then(() => {
-    estado.textContent = 'Mostrá tu mano a la cámara';
+    ponerEstado('Mostrá tu mano a la cámara');
   })
   .catch((err) => {
-    estado.textContent = 'Error: ' + err.message;
+    ponerEstado('Error: ' + err.message);
     console.error('Error al iniciar la cámara:', err);
   });

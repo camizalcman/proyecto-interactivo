@@ -9,6 +9,22 @@ const video  = document.getElementById('video');
 const cursor = document.getElementById('cursor');  // ya no se usa solo, ahora creamos un cursor por mano
 const estado = document.getElementById('estado');
 
+// Cambia el texto de estado solo si es distinto: reescribirlo con el mismo
+// texto en cada frame igual obliga al navegador a recalcular y repintar.
+function ponerEstado(texto) {
+  if (estado.textContent !== texto) estado.textContent = texto;
+}
+
+// Mueve un elemento flotante (cursor, anillo) a la posición (x, y) del canvas.
+// Se usa transform en vez de left/top: así el navegador solo recompone la
+// capa y no recalcula el layout de la página en cada frame.
+// centrado = true pone el CENTRO del elemento en (x, y).
+function moverElemento(el, x, y, centrado) {
+  el.style.transform = centrado
+    ? `translate(${x}px, ${y}px) translate(-50%, -50%)`
+    : `translate(${x}px, ${y}px)`;
+}
+
 /* VARIABLES DE DIBUJO: guardan la posición del dedo en el frame anterior y se usan para dibujar una línea desde ahí hasta la posición actual. Cuando son null significa que no hay trazo activo */
 const last = [
   { x: null, y: null },  // mano 0
@@ -23,6 +39,8 @@ for (let i = 0; i < 4; i++) {
   const div = document.createElement('div');
   div.className = 'cursor-mano';
   div.style.position = 'fixed';
+  div.style.left = '0'; // la posición la da moverElemento() con transform
+  div.style.top  = '0';
   // x/y vienen en coordenadas del canvas, que arranca después del panel de gestos
   div.style.marginLeft = 'var(--ancho-panel)';
   div.style.width = '20px';
@@ -171,6 +189,8 @@ const cursorBorrador = document.createElement('div');
 cursorBorrador.id = 'cursor-borrador';
 Object.assign(cursorBorrador.style, {
   position:        'fixed',
+  left:            '0', // la posición la da moverElemento() con transform
+  top:             '0',
   marginLeft:      'var(--ancho-panel)', // compensa el panel de gestos
   width:           (CONFIG.RADIO_BORRADO * 2) + 'px',
   height:          (CONFIG.RADIO_BORRADO * 2) + 'px',
@@ -224,6 +244,8 @@ function crearAnillo(R, grosor) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   Object.assign(svg.style, {
     position:      'fixed',
+    left:          '0', // la posición la da moverElemento() con transform
+    top:           '0',
     marginLeft:    'var(--ancho-panel)', // compensa el panel de gestos
     pointerEvents: 'none',
     display:       'none',
