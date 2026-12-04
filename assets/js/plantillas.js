@@ -155,7 +155,7 @@ function verificarDwellMenu(x, y) {
 // Si el id es 'libre', vuelve al modo sin plantilla y muestra el menú.
 function activarPlantilla(id) {
   // Limpiar todo el canvas antes de dibujar la plantilla
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  limpiarCanvas();
 
   if (id === 'libre') {
     plantillaActiva = null;

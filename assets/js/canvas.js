@@ -62,4 +62,5 @@ document.getElementById('limpiar').addEventListener('click', limpiarCanvas);
 // Borra todo el dibujo del canvas. También lo usa cronometro.js al celebrar.
 function limpiarCanvas() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  olvidarTrazos(); // (manos.js) que la cola del trazo anterior no reaparezca
 }

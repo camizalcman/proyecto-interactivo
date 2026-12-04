@@ -143,6 +143,91 @@ function saltoMaxTrazo(slot) {
   return interrupcionTrazo[slot] === INTERRUPCION_GESTO ? GAP_MAX : CONFIG.SALTO_MAX_CONTINUO;
 }
 
+// ─────────────────────────────────────────────────────────────
+// TRAZO CON CURVAS
+// La cámara da ~30 posiciones por segundo. Unirlas con rectas deja esquinas
+// cuando la mano se mueve rápido, así que cada tramo se dibuja como una curva
+// que va del punto medio del tramo anterior al punto medio del actual, usando
+// el punto intermedio (last) como "imán" (curva cuadrática). Las curvas
+// consecutivas empalman sin quiebres.
+// Por eso cada tramo termina a mitad de camino del último punto: esa mitad
+// ("la cola") se completa en el frame siguiente o, si el trazo se corta, en
+// terminarTrazo().
+// ─────────────────────────────────────────────────────────────
+const trazos = [];
+for (let i = 0; i < 4; i++) {
+  // activo: hay un trazo en curso; (x, y): donde terminó la última curva;
+  // color: el de ese trazo (la cola se completa con el mismo color aunque
+  // justo se haya elegido otro en la paleta).
+  trazos.push({ activo: false, x: 0, y: 0, color: null });
+}
+
+function aplicarEstiloTrazo(color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth   = CONFIG.GROSOR_TRAZO; // grosor fijo
+  ctx.lineCap     = 'round';
+  ctx.lineJoin    = 'round';
+}
+
+// Arranca un trazo nuevo en (x, y). No dibuja nada hasta el próximo punto.
+function empezarTrazo(slot, x, y) {
+  const t = trazos[slot];
+  t.activo = true;
+  t.x = x;
+  t.y = y;
+  t.color = colorActual;
+}
+
+// Agrega el punto (x, y) al trazo en curso: curva desde donde terminó la
+// anterior hasta el punto medio entre last[slot] y (x, y).
+function continuarTrazo(slot, x, y) {
+  const t  = trazos[slot];
+  const lx = last[slot].x;
+  const ly = last[slot].y;
+  const mx = (lx + x) / 2;
+  const my = (ly + y) / 2;
+
+  ctx.beginPath();
+  ctx.moveTo(t.x, t.y);
+  ctx.quadraticCurveTo(lx, ly, mx, my);
+  aplicarEstiloTrazo(colorActual);
+  ctx.stroke();
+
+  t.x = mx;
+  t.y = my;
+  t.color = colorActual;
+}
+
+// Cierra el trazo en curso: dibuja la cola (del último punto medio hasta el
+// último punto real) para que la línea termine donde estaba el dedo.
+function terminarTrazo(slot) {
+  const t = trazos[slot];
+  if (!t.activo) return;
+  t.activo = false;
+  const lx = last[slot].x;
+  const ly = last[slot].y;
+  if (lx === null || (lx === t.x && ly === t.y)) return;
+
+  ctx.beginPath();
+  ctx.moveTo(t.x, t.y);
+  ctx.lineTo(lx, ly);
+  aplicarEstiloTrazo(t.color);
+  ctx.stroke();
+}
+
+// Corta el trazo de esta mano: lo cierra y olvida el último punto.
+function cortarTrazo(slot) {
+  terminarTrazo(slot);
+  last[slot].x = null;
+  last[slot].y = null;
+}
+
+// Descarta los trazos en curso SIN dibujar sus colas. Se usa al limpiar el
+// canvas: si no, la cola del trazo anterior aparecería sobre el canvas limpio.
+function olvidarTrazos() {
+  trazos.forEach(t => { t.activo = false; });
+}
+
 // ──────────────────────────────────────────────────────────────
 // EMPAREJAMIENTO DE MANOS ENTRE FRAMES
 // MediaPipe no garantiza que el índice de una mano se mantenga

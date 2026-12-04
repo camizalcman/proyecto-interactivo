@@ -142,8 +142,7 @@ function actualizarSlotsSinDeteccion(slotsUsados) {
       // la "olvidamos" de verdad (así su slot queda libre para otra mano).
       // Por unos frames no cortamos: así un parpadeo del modelo no parte la línea.
       if (framesPerdidos[slot] > MAX_FRAMES_PERDIDOS) {
-        last[slot].x = null;
-        last[slot].y = null;
+        cortarTrazo(slot);
         suavizado[slot].x = null;
         suavizado[slot].y = null;
         // También hay que volver a cargar el puntero para dibujar.
@@ -304,8 +303,7 @@ function onResults(results) {
 
       // Cortamos el trazo para que al volver a dibujar no aparezca un
       // garabato largo desde el punto anterior hasta el actual.
-      last[slot].x = null;
-      last[slot].y = null;
+      cortarTrazo(slot);
 return; // este frame la mano se dedicó a la paleta
     }
 
@@ -372,21 +370,20 @@ return; // este frame la mano se dedicó a la paleta
         anilloD.svg.style.display = 'none';
         cursores[slot].style.borderColor = colorActual;
         cursores[slot].style.opacity = '1';
-        if (last[slot].x !== null) {
+        if (last[slot].x !== null && trazos[slot].activo) {
           const salto = Math.hypot(last[slot].x - x, last[slot].y - y);
           // Si la mano volvió MUY lejos de donde estaba, no unimos con un
-          // garabato largo: empezamos una línea nueva donde está ahora. El
-          // límite depende de qué interrumpió el trazo (ver saltoMaxTrazo).
+          // garabato largo: cerramos esa línea y empezamos una nueva donde
+          // está ahora. El límite depende de qué interrumpió el trazo
+          // (ver saltoMaxTrazo).
           if (salto <= saltoMaxTrazo(slot)) {
-            ctx.beginPath();
-            ctx.moveTo(last[slot].x, last[slot].y);
-            ctx.lineTo(x, y);
-            ctx.strokeStyle = colorActual;
-            ctx.lineWidth   = CONFIG.GROSOR_TRAZO; // grosor fijo
-            ctx.lineCap     = 'round';
-            ctx.lineJoin    = 'round';
-            ctx.stroke();
+            continuarTrazo(slot, x, y);
+          } else {
+            terminarTrazo(slot);
+            empezarTrazo(slot, x, y);
           }
+        } else {
+          empezarTrazo(slot, x, y);
         }
         last[slot].x = x;
         last[slot].y = y;
@@ -394,8 +391,7 @@ return; // este frame la mano se dedicó a la paleta
       } else {
         // Cargando: NO dibuja todavía y corta el trazo para no unir puntos.
         cursores[slot].style.opacity = '0.5';
-        last[slot].x = null;
-        last[slot].y = null;
+        cortarTrazo(slot);
       }
 
     } else if (gestoActual === 'borra') {
@@ -404,6 +400,8 @@ return; // este frame la mano se dedicó a la paleta
       // el anillo se llene (TIEMPO_CARGA_BORRADO_MS). Si se cierra antes,
       // se cancela la carga y no se borra nada.
       cursores[slot].style.display = 'none'; // en borrador no se muestra el puntero
+      // Si venía dibujando, esa línea termina acá (con su cola completa).
+      cortarTrazo(slot);
       // Al pasar a borrador, el puntero de dibujo vuelve a necesitar cargar
       // la próxima vez que se quiera dibujar.
       cargaDibujo[slot].start    = null;
@@ -439,8 +437,7 @@ return; // este frame la mano se dedicó a la paleta
         last[slot].y = y;
       } else {
         // Todavía cargando: NO borra y cortamos el trazo.
-        last[slot].x = null;
-        last[slot].y = null;
+        cortarTrazo(slot);
       }
 
     } else {
@@ -459,8 +456,7 @@ return; // este frame la mano se dedicó a la paleta
       // y, además, reseteamos la carga del puntero.
       faltasDibuja[slot]++;
       if (faltasDibuja[slot] > MAX_FALTAS_DIBUJA) {
-        last[slot].x = null;
-        last[slot].y = null;
+        cortarTrazo(slot);
         cargaDibujo[slot].start    = null;
         cargaDibujo[slot].progreso = 0;
       }
