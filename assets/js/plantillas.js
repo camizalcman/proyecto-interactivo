@@ -187,7 +187,7 @@ function redibujarPlantillaActiva() {
 
 // ═════════════════════════════════════════════════════════════
 // PLANTILLAS — cada función dibuja su contenido centrado
-// en el canvas usando canvas.width y canvas.height.
+// en el canvas usando anchoCanvas y altoCanvas.
 // Usamos colores con opacidad para que se vea como guía,
 // no como parte del dibujo del usuario.
 // ═════════════════════════════════════════════════════════════
@@ -196,10 +196,10 @@ function redibujarPlantillaActiva() {
 // Una grilla de 3x3 centrada en pantalla.
 // El tamaño de cada celda se calcula según el alto de la pantalla.
 function dibujarTateti() {
-  const tamCelda = Math.min(canvas.width, canvas.height) * 0.22;
+  const tamCelda = Math.min(anchoCanvas, altoCanvas) * 0.22;
   const grilla   = tamCelda * 3;
-  const offsetX  = (canvas.width  - grilla) / 2;
-  const offsetY  = (canvas.height - grilla) / 2;
+  const offsetX  = (anchoCanvas  - grilla) / 2;
+  const offsetY  = (altoCanvas - grilla) / 2;
 
   ctx.save();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
@@ -255,8 +255,8 @@ function dibujarPapa() {
   ctx.lineWidth    = 3;
 
   posiciones.forEach((pos, i) => {
-    const x = pos.px * canvas.width;
-    const y = pos.py * canvas.height;
+    const x = pos.px * anchoCanvas;
+    const y = pos.py * altoCanvas;
     // Sombra para que sea legible sobre cualquier fondo
     ctx.strokeText(i + 1, x, y);
     ctx.fillText(i + 1, x, y);
@@ -270,9 +270,9 @@ function dibujarPapa() {
 // Centrado en pantalla, tamaño proporcional al canvas.
 // Las paredes son líneas blancas semitransparentes.
 function dibujarLaberinto() {
-  const tam    = Math.min(canvas.width, canvas.height) * 0.7;
-  const ox     = (canvas.width  - tam) / 2; // offset X para centrar
-  const oy     = (canvas.height - tam) / 2; // offset Y para centrar
+  const tam    = Math.min(anchoCanvas, altoCanvas) * 0.7;
+  const ox     = (anchoCanvas  - tam) / 2; // offset X para centrar
+  const oy     = (altoCanvas - tam) / 2; // offset Y para centrar
   const u      = tam / 8; // unidad base: divide el laberinto en 8 celdas
 
   ctx.save();

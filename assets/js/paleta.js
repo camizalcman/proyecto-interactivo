@@ -76,8 +76,8 @@ function radioTocado() {
 // (centro + radio del anillo + radio del color) entre siempre en pantalla.
 function limitarCentro(x, y) {
   const margen = CONFIG.PALETA_RADIO_ANILLO + CONFIG.PALETA_RADIO + CONFIG.PALETA_MARGEN_BORDE;
-  const limiteX = Math.max(margen, canvasOverlay.width  - margen);
-  const limiteY = Math.max(margen, canvasOverlay.height - margen);
+  const limiteX = Math.max(margen, anchoCanvas - margen);
+  const limiteY = Math.max(margen, altoCanvas  - margen);
   return {
     x: Math.min(Math.max(x, margen), limiteX),
     y: Math.min(Math.max(y, margen), limiteY)

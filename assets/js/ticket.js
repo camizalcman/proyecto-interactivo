@@ -19,8 +19,9 @@ let palabrasDisponibles = [...CONFIG.PALABRAS];
 // La cámara espejada, recortada igual que el object-fit: cover del CSS.
 function capturarCamara() {
   const foto = document.createElement('canvas');
-  foto.width  = canvas.width;
-  foto.height = canvas.height;
+  // Del tamaño en pantalla (px de CSS): igual se achica al ancho del papel.
+  foto.width  = anchoCanvas;
+  foto.height = altoCanvas;
   const fctx = foto.getContext('2d');
 
   const escala = Math.max(foto.width / video.videoWidth, foto.height / video.videoHeight);

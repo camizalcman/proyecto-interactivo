@@ -18,8 +18,8 @@ const estado = document.getElementById('estado');
 // del dedo (hasta ~90 px en los bordes) y el dibujo no coincidiría con la foto
 // del ticket, que sí recorta igual que la pantalla.
 function landmarkACanvas(p) {
-  const ancho = canvas.width;
-  const alto  = canvas.height;
+  const ancho = anchoCanvas;
+  const alto  = altoCanvas;
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return { x: (1 - p.x) * ancho, y: p.y * alto }; // video sin datos todavía
