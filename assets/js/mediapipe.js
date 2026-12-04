@@ -219,14 +219,9 @@ function onResults(results) {
     felicitacionDisparada = false;
   }
 
-  // 1) Calculamos la posición cruda (en píxeles) de cada mano detectada este frame
-  const deteccionesCrudas = results.multiHandLandmarks.map(landmarks => {
-    const indice = landmarks[8];
-    return {
-      x: (1 - indice.x) * canvas.width,
-      y: indice.y * canvas.height
-    };
-  });
+  // 1) Calculamos la posición cruda (en píxeles) de la punta del índice (8) de
+  //    cada mano detectada este frame, tal como se ve en pantalla.
+  const deteccionesCrudas = results.multiHandLandmarks.map(landmarks => landmarkACanvas(landmarks[8]));
 
   // 2) Emparejamos cada detección con el slot (mano persistente) correspondiente
   const { asignacion, slotsUsados } = emparejarManos(deteccionesCrudas);

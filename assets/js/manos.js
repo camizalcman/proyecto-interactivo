@@ -9,6 +9,30 @@ const video  = document.getElementById('video');
 const cursor = document.getElementById('cursor');  // ya no se usa solo, ahora creamos un cursor por mano
 const estado = document.getElementById('estado');
 
+// Pasa un landmark de MediaPipe (x, y de 0 a 1 sobre la imagen de la cámara)
+// a píxeles del canvas, igual que se ve el video en pantalla:
+//  - espejado (el video tiene transform: scaleX(-1));
+//  - con object-fit: cover, que agranda el video hasta tapar todo el contenedor
+//    y RECORTA lo que sobra (arriba/abajo o a los costados).
+// Si no se tuviera en cuenta el recorte, el puntero quedaría corrido respecto
+// del dedo (hasta ~90 px en los bordes) y el dibujo no coincidiría con la foto
+// del ticket, que sí recorta igual que la pantalla.
+function landmarkACanvas(p) {
+  const ancho = canvas.width;
+  const alto  = canvas.height;
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return { x: (1 - p.x) * ancho, y: p.y * alto }; // video sin datos todavía
+
+  const escala = Math.max(ancho / vw, alto / vh); // la misma cuenta que object-fit: cover
+  const anchoVisible = vw * escala;
+  const altoVisible  = vh * escala;
+  return {
+    x: (ancho - anchoVisible) / 2 + (1 - p.x) * anchoVisible,
+    y: (alto  - altoVisible)  / 2 + p.y * altoVisible,
+  };
+}
+
 // Cambia el texto de estado solo si es distinto: reescribirlo con el mismo
 // texto en cada frame igual obliga al navegador a recalcular y repintar.
 function ponerEstado(texto) {
