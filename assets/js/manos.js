@@ -9,6 +9,46 @@ const video  = document.getElementById('video');
 const cursor = document.getElementById('cursor');  // ya no se usa solo, ahora creamos un cursor por mano
 const estado = document.getElementById('estado');
 
+// Pasa un landmark de MediaPipe (x, y de 0 a 1 sobre la imagen de la cámara)
+// a píxeles del canvas, igual que se ve el video en pantalla:
+//  - espejado (el video tiene transform: scaleX(-1));
+//  - con object-fit: cover, que agranda el video hasta tapar todo el contenedor
+//    y RECORTA lo que sobra (arriba/abajo o a los costados).
+// Si no se tuviera en cuenta el recorte, el puntero quedaría corrido respecto
+// del dedo (hasta ~90 px en los bordes) y el dibujo no coincidiría con la foto
+// del ticket, que sí recorta igual que la pantalla.
+function landmarkACanvas(p) {
+  const ancho = anchoCanvas;
+  const alto  = altoCanvas;
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return { x: (1 - p.x) * ancho, y: p.y * alto }; // video sin datos todavía
+
+  const escala = Math.max(ancho / vw, alto / vh); // la misma cuenta que object-fit: cover
+  const anchoVisible = vw * escala;
+  const altoVisible  = vh * escala;
+  return {
+    x: (ancho - anchoVisible) / 2 + (1 - p.x) * anchoVisible,
+    y: (alto  - altoVisible)  / 2 + p.y * altoVisible,
+  };
+}
+
+// Cambia el texto de estado solo si es distinto: reescribirlo con el mismo
+// texto en cada frame igual obliga al navegador a recalcular y repintar.
+function ponerEstado(texto) {
+  if (estado.textContent !== texto) estado.textContent = texto;
+}
+
+// Mueve un elemento flotante (cursor, anillo) a la posición (x, y) del canvas.
+// Se usa transform en vez de left/top: así el navegador solo recompone la
+// capa y no recalcula el layout de la página en cada frame.
+// centrado = true pone el CENTRO del elemento en (x, y).
+function moverElemento(el, x, y, centrado) {
+  el.style.transform = centrado
+    ? `translate(${x}px, ${y}px) translate(-50%, -50%)`
+    : `translate(${x}px, ${y}px)`;
+}
+
 /* VARIABLES DE DIBUJO: guardan la posición del dedo en el frame anterior y se usan para dibujar una línea desde ahí hasta la posición actual. Cuando son null significa que no hay trazo activo */
 const last = [
   { x: null, y: null },  // mano 0
@@ -23,6 +63,8 @@ for (let i = 0; i < 4; i++) {
   const div = document.createElement('div');
   div.className = 'cursor-mano';
   div.style.position = 'fixed';
+  div.style.left = '0'; // la posición la da moverElemento() con transform
+  div.style.top  = '0';
   // x/y vienen en coordenadas del canvas, que arranca después del panel de gestos
   div.style.marginLeft = 'var(--ancho-panel)';
   div.style.width = '20px';
@@ -86,7 +128,60 @@ const suavizado = [
   { x: null, y: null },
   { x: null, y: null },
 ];
-const FACTOR_SUAVIZADO = CONFIG.FACTOR_SUAVIZADO; // 0 = sin suavizado (crudo), 1 = muy suavizado (más lag)
+
+// ─────────────────────────────────────────────────────────────
+// FILTRO "ONE EURO" (suavizado adaptativo)
+// Un suavizado fijo obliga a elegir: mucho suavizado = trazo prolijo pero que
+// llega tarde y achica las curvas rápidas; poco = rápido pero tembloroso.
+// Este filtro ajusta el suavizado según la VELOCIDAD del dedo:
+//   - casi quieto → suaviza mucho (se va el temblor del modelo);
+//   - rápido      → suaviza poco (el trazo sigue al dedo sin retraso).
+// Parámetros en config.js (FILTRO_*). Referencia: Casiez et al., "1€ Filter".
+// ─────────────────────────────────────────────────────────────
+// Velocidad filtrada (px/s) e instante del último frame, por mano.
+const filtroMovimiento = [];
+for (let i = 0; i < 4; i++) filtroMovimiento.push({ vx: 0, vy: 0, ms: 0 });
+
+// Cuánto se acerca la posición filtrada a la nueva en un frame (0 a 1), para
+// una frecuencia de corte (Hz) y el tiempo entre frames (s). Corte más alto →
+// alfa más cerca de 1 → menos suavizado.
+function alfaFiltro(corteHz, dt) {
+  const tau = 1 / (2 * Math.PI * corteHz);
+  return 1 / (1 + tau / dt);
+}
+
+// Actualiza suavizado[slot] con la posición cruda (x, y) medida en ahoraMs.
+function suavizarPosicion(slot, x, y, ahoraMs) {
+  const s = suavizado[slot];
+  const f = filtroMovimiento[slot];
+
+  if (s.x === null) { // primera posición (o la mano se perdió): arranca acá
+    s.x = x;
+    s.y = y;
+    f.vx = 0;
+    f.vy = 0;
+    f.ms = ahoraMs;
+    return;
+  }
+
+  // Tiempo real entre frames (MediaPipe no siempre llega a los mismos fps).
+  // Con un mínimo, para no dividir por cero si llegan dos frames juntos.
+  const dt = Math.max((ahoraMs - f.ms) / 1000, 1 / 240);
+  f.ms = ahoraMs;
+
+  // Velocidad del dedo, también suavizada (si no, el propio temblor parecería
+  // movimiento y el filtro dejaría de suavizar).
+  const aV = alfaFiltro(CONFIG.FILTRO_CORTE_VELOCIDAD, dt);
+  f.vx += aV * ((x - s.x) / dt - f.vx);
+  f.vy += aV * ((y - s.y) / dt - f.vy);
+  const velocidad = Math.hypot(f.vx, f.vy);
+
+  // A más velocidad, más alta la frecuencia de corte → menos suavizado.
+  const corte = CONFIG.FILTRO_CORTE_MIN + CONFIG.FILTRO_BETA * velocidad;
+  const a = alfaFiltro(corte, dt);
+  s.x += a * (x - s.x);
+  s.y += a * (y - s.y);
+}
 
 // CONTADOR DE FRAMES PERDIDOS POR MANO: si una mano deja de detectarse
 // por culpa de una oclusión momentánea (ej: se cruza con otra mano),
@@ -109,6 +204,106 @@ const MAX_FALTAS_BORRA = CONFIG.MAX_FALTAS_BORRA;
 // Distancia máxima (px) entre el último punto y el nuevo para empalmar el trazo
 // cuando la mano se perdió y reapareció (GAP_MAX en config.js).
 const GAP_MAX = CONFIG.GAP_MAX;
+
+// Qué interrumpió el trazo desde el último punto dibujado, por mano. Decide
+// el salto máximo con el que se vuelve a unir la línea:
+//   null      → la mano se siguió sin cortes       → CONFIG.SALTO_MAX_CONTINUO
+//   'perdida' → el modelo no la vio unos frames    → CONFIG.SALTO_MAX_CONTINUO
+//               (la mano siguió moviéndose; es un parpadeo, no un corte)
+//   'gesto'   → hizo otro gesto (p. ej. ✌️ para    → GAP_MAX, como siempre:
+//               moverse sin dibujar)                 ese gesto es para no marcar
+const INTERRUPCION_PERDIDA = 'perdida';
+const INTERRUPCION_GESTO   = 'gesto';
+const interrupcionTrazo = [null, null, null, null];
+
+function saltoMaxTrazo(slot) {
+  return interrupcionTrazo[slot] === INTERRUPCION_GESTO ? GAP_MAX : CONFIG.SALTO_MAX_CONTINUO;
+}
+
+// ─────────────────────────────────────────────────────────────
+// TRAZO CON CURVAS
+// La cámara da ~30 posiciones por segundo. Unirlas con rectas deja esquinas
+// cuando la mano se mueve rápido, así que cada tramo se dibuja como una curva
+// que va del punto medio del tramo anterior al punto medio del actual, usando
+// el punto intermedio (last) como "imán" (curva cuadrática). Las curvas
+// consecutivas empalman sin quiebres.
+// Por eso cada tramo termina a mitad de camino del último punto: esa mitad
+// ("la cola") se completa en el frame siguiente o, si el trazo se corta, en
+// terminarTrazo().
+// ─────────────────────────────────────────────────────────────
+const trazos = [];
+for (let i = 0; i < 4; i++) {
+  // activo: hay un trazo en curso; (x, y): donde terminó la última curva;
+  // color: el de ese trazo (la cola se completa con el mismo color aunque
+  // justo se haya elegido otro en la paleta).
+  trazos.push({ activo: false, x: 0, y: 0, color: null });
+}
+
+function aplicarEstiloTrazo(color) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth   = CONFIG.GROSOR_TRAZO; // grosor fijo
+  ctx.lineCap     = 'round';
+  ctx.lineJoin    = 'round';
+}
+
+// Arranca un trazo nuevo en (x, y). No dibuja nada hasta el próximo punto.
+function empezarTrazo(slot, x, y) {
+  const t = trazos[slot];
+  t.activo = true;
+  t.x = x;
+  t.y = y;
+  t.color = colorActual;
+}
+
+// Agrega el punto (x, y) al trazo en curso: curva desde donde terminó la
+// anterior hasta el punto medio entre last[slot] y (x, y).
+function continuarTrazo(slot, x, y) {
+  const t  = trazos[slot];
+  const lx = last[slot].x;
+  const ly = last[slot].y;
+  const mx = (lx + x) / 2;
+  const my = (ly + y) / 2;
+
+  ctx.beginPath();
+  ctx.moveTo(t.x, t.y);
+  ctx.quadraticCurveTo(lx, ly, mx, my);
+  aplicarEstiloTrazo(colorActual);
+  ctx.stroke();
+
+  t.x = mx;
+  t.y = my;
+  t.color = colorActual;
+}
+
+// Cierra el trazo en curso: dibuja la cola (del último punto medio hasta el
+// último punto real) para que la línea termine donde estaba el dedo.
+function terminarTrazo(slot) {
+  const t = trazos[slot];
+  if (!t.activo) return;
+  t.activo = false;
+  const lx = last[slot].x;
+  const ly = last[slot].y;
+  if (lx === null || (lx === t.x && ly === t.y)) return;
+
+  ctx.beginPath();
+  ctx.moveTo(t.x, t.y);
+  ctx.lineTo(lx, ly);
+  aplicarEstiloTrazo(t.color);
+  ctx.stroke();
+}
+
+// Corta el trazo de esta mano: lo cierra y olvida el último punto.
+function cortarTrazo(slot) {
+  terminarTrazo(slot);
+  last[slot].x = null;
+  last[slot].y = null;
+}
+
+// Descarta los trazos en curso SIN dibujar sus colas. Se usa al limpiar el
+// canvas: si no, la cola del trazo anterior aparecería sobre el canvas limpio.
+function olvidarTrazos() {
+  trazos.forEach(t => { t.activo = false; });
+}
 
 // ──────────────────────────────────────────────────────────────
 // EMPAREJAMIENTO DE MANOS ENTRE FRAMES
@@ -171,6 +366,8 @@ const cursorBorrador = document.createElement('div');
 cursorBorrador.id = 'cursor-borrador';
 Object.assign(cursorBorrador.style, {
   position:        'fixed',
+  left:            '0', // la posición la da moverElemento() con transform
+  top:             '0',
   marginLeft:      'var(--ancho-panel)', // compensa el panel de gestos
   width:           (CONFIG.RADIO_BORRADO * 2) + 'px',
   height:          (CONFIG.RADIO_BORRADO * 2) + 'px',
@@ -224,6 +421,8 @@ function crearAnillo(R, grosor) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   Object.assign(svg.style, {
     position:      'fixed',
+    left:          '0', // la posición la da moverElemento() con transform
+    top:           '0',
     marginLeft:    'var(--ancho-panel)', // compensa el panel de gestos
     pointerEvents: 'none',
     display:       'none',

@@ -15,7 +15,6 @@ marcoGestos.id = 'marcoGestos';
 // ├─ Imagen de gestos
 const imagenGestos = document.createElement('img');
 imagenGestos.id = 'imagenGestos';
-imagenGestos.src = 'assets/img/gestos.png';
 imagenGestos.alt = 'Guía de gestos';
 
 // ├─ Botón de cierre (× en la esquina de la imagen)
@@ -29,7 +28,12 @@ marcoGestos.append(imagenGestos, cerrarGestos);
 overlayGestos.appendChild(marcoGestos);
 document.body.appendChild(overlayGestos);
 
+// La imagen pesa ~4 MB: se descarga recién la primera vez que se abre,
+// no al cargar la página (el botón "Gestos" hoy está oculto).
+const RUTA_IMAGEN_GESTOS = 'assets/img/gestos.png';
+
 function abrirGestos() {
+  if (!imagenGestos.getAttribute('src')) imagenGestos.src = RUTA_IMAGEN_GESTOS;
   overlayGestos.classList.add('visible');
 }
 

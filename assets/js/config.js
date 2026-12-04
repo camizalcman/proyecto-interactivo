@@ -41,9 +41,16 @@ const CONFIG = {
   // antes, no dibuja.
   TIEMPO_CARGA_DIBUJO_MS: 500, // 0.5 segundos
 
-  // SUAVIZADO: 0 = sin suavizado (crudo, más preciso pero tembloroso),
-  // 1 = muy suavizado (más estable pero con lag).
-  FACTOR_SUAVIZADO: 0.4,
+  // SUAVIZADO DEL PUNTERO (filtro "One Euro", ver manos.js): suaviza mucho
+  // con el dedo casi quieto y poco cuando se mueve rápido.
+  // - FILTRO_CORTE_MIN: suavizado con el dedo quieto. Más bajo = menos
+  //   temblor pero el puntero "arranca" más tarde. (Hz)
+  // - FILTRO_BETA: cuánto se afloja el suavizado con la velocidad. Más alto =
+  //   menos retraso en movimientos rápidos, pero algo más de temblor.
+  // - FILTRO_CORTE_VELOCIDAD: suavizado de la velocidad medida. (Hz)
+  FILTRO_CORTE_MIN: 1.5,
+  FILTRO_BETA: 0.02,
+  FILTRO_CORTE_VELOCIDAD: 1.0,
 
   // CONTADOR DE FRAMES PERDIDOS POR MANO: si una mano deja de detectarse
   // por culpa de una oclusión momentánea (ej: se cruza con otra mano),
@@ -62,9 +69,15 @@ const CONFIG = {
   MAX_FALTAS_BORRA: 4,
 
   // Distancia máxima (px) entre el último punto y el nuevo para "empalmar" el
-  // trazo cuando la mano se perdió y reapareció. Si reaparece más lejos, se
-  // empieza una línea nueva en vez de unir con un garabato largo.
+  // trazo cuando hubo una interrupción (la mano se perdió unos frames o hizo
+  // otro gesto). Si reaparece más lejos, se empieza una línea nueva en vez de
+  // unir con un garabato largo.
   GAP_MAX: 90,
+
+  // Lo mismo pero mientras la mano se sigue SIN interrupciones: ahí un salto
+  // grande es solo un movimiento rápido y se une siempre. Este límite alto solo
+  // frena un error grosero del modelo (la mano "teletransportada").
+  SALTO_MAX_CONTINUO: 250,
 
   UMBRAL_MAX_DISTANCIA: 250, // px. Si nada quedó tan cerca, se considera mano nueva
 
@@ -110,6 +123,14 @@ const CONFIG = {
   // (1 = perfectamente recto). Bajarlo hace el gesto más fácil de detectar pero
   // acepta pulgares más doblados.
   PULGAR_RECTITUD_MIN: 0.85,
+
+  // Cuánto tiene que sobresalir la punta del pulgar por encima del puño, en
+  // "palmas" (largo muñeca → nudillo del medio). Evita que el puño cerrado con
+  // el pulgar apoyado arranque el cronómetro. Subirlo exige un pulgar más
+  // levantado; bajarlo lo hace más fácil. Con ?debug se ve el valor en vivo
+  // ("sobresale"): conviene que el pulgar arriba dé bastante más que esto y el
+  // puño cerrado bastante menos.
+  PULGAR_SOBRESALE_MIN: 0.25,
 
   // Frames seguidos con el gesto de "L" (pulgar arriba + índice estirado,
   // resto doblado) para frenar el cronómetro y mostrar "¡Felicitaciones!".

@@ -39,11 +39,15 @@ let ultimoLogFinalizar = null;
 // ─────────────────────────────────────────────────────────────
 const DEBUG_GESTOS = /(^|[?&])debug/.test(location.search);
 let debugUltimaLinea = '';
-let debugGestos = null;
+let debugGestos = null;      // línea de los dedos y el gesto
+let debugRendimiento = null; // línea de fps y tiempos por frame
 
 if (DEBUG_GESTOS) {
-  debugGestos = document.createElement('div');
-  Object.assign(debugGestos.style, {
+  const panelDebug = document.createElement('div');
+  debugGestos      = document.createElement('div');
+  debugRendimiento = document.createElement('div');
+  panelDebug.append(debugRendimiento, debugGestos);
+  Object.assign(panelDebug.style, {
     position:      'fixed',
     left:          'calc(var(--ancho-panel) + 10px)', // a la derecha del panel de gestos
     bottom:        '10px',
@@ -55,7 +59,48 @@ if (DEBUG_GESTOS) {
     pointerEvents: 'none',
     zIndex:        '2147483647',
   });
-  document.body.appendChild(debugGestos);
+  document.body.appendChild(panelDebug);
+}
+
+// ─────────────────────────────────────────────────────────────
+// MEDICIÓN DE RENDIMIENTO (solo con ?debug)
+// Una vez por segundo muestra, arriba de la línea de los dedos:
+//   fps        → cuántos frames procesó MediaPipe en el último segundo
+//   mediapipe  → ms promedio de hands.send (detección + onResults)
+//   onResults  → ms promedio de nuestra lógica (gestos + dibujo)
+// Sirve para comparar el antes y el después de cada optimización.
+// ─────────────────────────────────────────────────────────────
+const INTERVALO_MEDICION_MS = 1000;
+const medicion = { frames: 0, msMediapipe: 0, msLogica: 0, inicio: performance.now() };
+
+function registrarMedicion(msMediapipe, msLogica) {
+  medicion.frames++;
+  medicion.msMediapipe += msMediapipe;
+  medicion.msLogica    += msLogica;
+
+  const ahora = performance.now();
+  const transcurrido = ahora - medicion.inicio;
+  if (transcurrido < INTERVALO_MEDICION_MS) return;
+
+  const n = medicion.frames;
+  const linea = `fps ${(n * 1000 / transcurrido).toFixed(1)}  `
+    + `mediapipe ${(medicion.msMediapipe / n).toFixed(1)} ms  `
+    + `onResults ${(medicion.msLogica / n).toFixed(2)} ms`;
+  debugRendimiento.textContent = linea;
+  console.log('[rendimiento]', linea);
+
+  medicion.frames = 0;
+  medicion.msMediapipe = 0;
+  medicion.msLogica = 0;
+  medicion.inicio = ahora;
+}
+
+// Envuelve onResults para medir cuánto tarda nuestra lógica en cada frame.
+let msUltimoOnResults = 0;
+function onResultsMedido(results) {
+  const inicio = performance.now();
+  onResults(results);
+  msUltimoOnResults = performance.now() - inicio;
 }
 
 function actualizarDebugGestos(landmarks, gestoActual) {
@@ -68,11 +113,56 @@ function actualizarDebugGestos(landmarks, gestoActual) {
     + `doblados ${dedosClaramenteDoblados(landmarks).map(v => v ? 1 : 0).join('')}  `
     + `estirado ${pulgarEstirado(landmarks) ? 1 : 0}  `
     + `arriba ${pulgarApuntaArriba(landmarks) ? 1 : 0}  `
+    + `sobresale ${pulgarSobresale(landmarks).toFixed(1)}  `
     + `->  ${gestoActual}`;
   if (linea === debugUltimaLinea) return; // sólo escribo si cambió algo
   debugUltimaLinea = linea;
   debugGestos.textContent = linea;
   console.log('[dedos]', linea);
+}
+
+// Slots (manos) que NO recibieron detección este frame. Lo visual se esconde
+// enseguida, pero el trazo y la carga del puntero se conservan unos frames
+// (MAX_FRAMES_PERDIDOS): si la mano reaparece enseguida, la línea sigue.
+function actualizarSlotsSinDeteccion(slotsUsados) {
+  for (let slot = 0; slot < 4; slot++) {
+    if (!slotsUsados.has(slot)) {
+      cursores[slot].style.display = 'none';
+      // Sacamos los anillos de carga (borrador y dibujo) y cancelamos la carga
+      // del borrador si la mano dejó de verse antes de completarla.
+      anillosCarga[slot].svg.style.display = 'none';
+      cargaBorrador[slot].start    = null;
+      cargaBorrador[slot].progreso = 0;
+      faltasBorra[slot] = 0;
+      anillosDibujo[slot].svg.style.display = 'none';
+
+      framesPerdidos[slot]++;
+      // Un gesto de pausa previo manda: ese no se pisa con 'perdida'.
+      if (interrupcionTrazo[slot] !== INTERRUPCION_GESTO) interrupcionTrazo[slot] = INTERRUPCION_PERDIDA;
+      // Solo si pasó MUCHO tiempo sin verla, recién ahí cortamos el trazo y
+      // la "olvidamos" de verdad (así su slot queda libre para otra mano).
+      // Por unos frames no cortamos: así un parpadeo del modelo no parte la línea.
+      if (framesPerdidos[slot] > MAX_FRAMES_PERDIDOS) {
+        cortarTrazo(slot);
+        suavizado[slot].x = null;
+        suavizado[slot].y = null;
+        // También hay que volver a cargar el puntero para dibujar.
+        cargaDibujo[slot].start    = null;
+        cargaDibujo[slot].progreso = 0;
+        // La mano se fue de verdad: los frames de pulgar arriba no se acumulan
+        // de un gesto a otro (si no, dos gestitos cortos distintos arrancan).
+        thumbsupFrames[slot] = 0;
+      }
+    } else {
+      // Se la volvió a ver tras perderla: el suavizado arranca de nuevo desde
+      // la posición real, así no "arrastra" el puntero desde donde se perdió.
+      if (framesPerdidos[slot] > 0) {
+        suavizado[slot].x = null;
+        suavizado[slot].y = null;
+      }
+      framesPerdidos[slot] = 0;
+    }
+  }
 }
 
 function onResults(results) {
@@ -84,16 +174,17 @@ function onResults(results) {
   dibujarMenu();              
 
   if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
-    last.forEach(l => { l.x = null; l.y = null; });
-    suavizado.forEach(s => { s.x = null; s.y = null; });
-    cursores.forEach(c => c.style.display = 'none');
-    cursorBorrador.style.display = 'none'; // ← ACÁ
+    // Ningún slot recibió mano: el trazo NO se corta en el acto, pasa por la
+    // misma tolerancia de frames perdidos que con varias manos. Así un parpadeo
+    // de un frame del modelo no deja un hueco en la línea.
+    actualizarSlotsSinDeteccion(new Set());
+    cursorBorrador.style.display = 'none';
     cerrarPaleta(); // sin mano no hay puntero: el anillo tampoco queda colgado
     felicitacionesFrames = 0;
     felicitacionDisparada = false;
     thumbsupFrames.fill(0); // sin mano, el pulgar arriba vuelve a cero
-    estado.textContent = 'Mostrá tu mano a la cámara';
-    if (DEBUG_GESTOS) debugGestos.textContent = 'sin manos';
+    ponerEstado('Mostrá tu mano a la cámara');
+    if (DEBUG_GESTOS) { debugGestos.textContent = 'sin manos'; debugUltimaLinea = ''; }
     return;
   }
 
@@ -128,70 +219,30 @@ function onResults(results) {
     felicitacionDisparada = false;
   }
 
-  // 1) Calculamos la posición cruda (en píxeles) de cada mano detectada este frame
-  const deteccionesCrudas = results.multiHandLandmarks.map(landmarks => {
-    const indice = landmarks[8];
-    return {
-      x: (1 - indice.x) * canvas.width,
-      y: indice.y * canvas.height
-    };
-  });
+  // 1) Calculamos la posición cruda (en píxeles) de la punta del índice (8) de
+  //    cada mano detectada este frame, tal como se ve en pantalla.
+  const deteccionesCrudas = results.multiHandLandmarks.map(landmarks => landmarkACanvas(landmarks[8]));
 
   // 2) Emparejamos cada detección con el slot (mano persistente) correspondiente
   const { asignacion, slotsUsados } = emparejarManos(deteccionesCrudas);
 
   // 3) Slots que NO recibieron detección este frame
-  for (let slot = 0; slot < 4; slot++) {
-    if (!slotsUsados.has(slot)) {
-      cursores[slot].style.display = 'none';
-      // Sacamos los anillos de carga (borrador y dibujo) y cancelamos sus cargas
-      // si la mano dejó de verse antes de completarlas.
-      anillosCarga[slot].svg.style.display = 'none';
-      cargaBorrador[slot].start    = null;
-      cargaBorrador[slot].progreso = 0;
-      faltasBorra[slot] = 0;
-      anillosDibujo[slot].svg.style.display = 'none';
-      cargaDibujo[slot].start    = null;
-      cargaDibujo[slot].progreso = 0;
-
-      framesPerdidos[slot]++;
-      // Solo si pasó MUCHO tiempo sin verla, recién ahí cortamos el trazo y
-      // la "olvidamos" de verdad (así su slot queda libre para otra mano).
-      // Por unos frames no cortamos: así un parpadeo del modelo no parte la línea.
-      if (framesPerdidos[slot] > MAX_FRAMES_PERDIDOS) {
-        last[slot].x = null;
-        last[slot].y = null;
-        suavizado[slot].x = null;
-        suavizado[slot].y = null;
-        // La mano se fue de verdad: los frames de pulgar arriba no se acumulan
-        // de un gesto a otro (si no, dos gestitos cortos distintos arrancan).
-        thumbsupFrames[slot] = 0;
-      }
-    } else {
-      framesPerdidos[slot] = 0; // se la volvió a ver, resetea el contador
-    }
-  }
+  actualizarSlotsSinDeteccion(slotsUsados);
 
   // 4) Procesamos cada mano detectada usando su SLOT, no su índice crudo de MediaPipe
+  const ahoraFrame = performance.now(); // el filtro necesita el tiempo entre frames
   results.multiHandLandmarks.forEach((landmarks, idxDet) => {
     const slot = asignacion[idxDet];
     const { x: xCrudo, y: yCrudo } = deteccionesCrudas[idxDet];
 
-    // SUAVIZADO
-    if (suavizado[slot].x === null) {
-      suavizado[slot].x = xCrudo;
-      suavizado[slot].y = yCrudo;
-    } else {
-      suavizado[slot].x = suavizado[slot].x * FACTOR_SUAVIZADO + xCrudo * (1 - FACTOR_SUAVIZADO);
-      suavizado[slot].y = suavizado[slot].y * FACTOR_SUAVIZADO + yCrudo * (1 - FACTOR_SUAVIZADO);
-    }
+    // SUAVIZADO adaptativo (filtro One Euro, en manos.js)
+    suavizarPosicion(slot, xCrudo, yCrudo, ahoraFrame);
 
     const x = suavizado[slot].x;
     const y = suavizado[slot].y;
 
     cursores[slot].style.display = 'block';
-    cursores[slot].style.left = x + 'px';
-    cursores[slot].style.top  = y + 'px';
+    moverElemento(cursores[slot], x, y, true);
     cursores[slot].style.borderColor = colorActual;
 
     // Si hay un gesto de "L" (finalizar), ningún dedo acciona dibujar/borrar:
@@ -243,8 +294,7 @@ function onResults(results) {
 
       // Cortamos el trazo para que al volver a dibujar no aparezca un
       // garabato largo desde el punto anterior hasta el actual.
-      last[slot].x = null;
-      last[slot].y = null;
+      cortarTrazo(slot);
 return; // este frame la mano se dedicó a la paleta
     }
 
@@ -302,8 +352,7 @@ return; // este frame la mano se dedicó a la paleta
       // Anillo de carga (más chico que el del borrador), con el color actual
       const anilloD = anillosDibujo[slot];
       anilloD.svg.style.display = 'block';
-      anilloD.svg.style.left = (x - anilloD.R) + 'px';
-      anilloD.svg.style.top  = (y - anilloD.R) + 'px';
+      moverElemento(anilloD.svg, x - anilloD.R, y - anilloD.R, false);
       anilloD.progreso.setAttribute('stroke', colorActual);
       anilloD.progreso.setAttribute('stroke-dashoffset', anilloD.C * (1 - cargaDibujo[slot].progreso));
 
@@ -312,28 +361,28 @@ return; // este frame la mano se dedicó a la paleta
         anilloD.svg.style.display = 'none';
         cursores[slot].style.borderColor = colorActual;
         cursores[slot].style.opacity = '1';
-        if (last[slot].x !== null) {
+        if (last[slot].x !== null && trazos[slot].activo) {
           const salto = Math.hypot(last[slot].x - x, last[slot].y - y);
-          // Si la mano reapareció MUY lejos de donde estaba, no unimos con un
-          // garabato largo: empezamos una línea nueva donde está ahora.
-          if (salto <= GAP_MAX) {
-            ctx.beginPath();
-            ctx.moveTo(last[slot].x, last[slot].y);
-            ctx.lineTo(x, y);
-            ctx.strokeStyle = colorActual;
-            ctx.lineWidth   = CONFIG.GROSOR_TRAZO; // grosor fijo
-            ctx.lineCap     = 'round';
-            ctx.lineJoin    = 'round';
-            ctx.stroke();
+          // Si la mano volvió MUY lejos de donde estaba, no unimos con un
+          // garabato largo: cerramos esa línea y empezamos una nueva donde
+          // está ahora. El límite depende de qué interrumpió el trazo
+          // (ver saltoMaxTrazo).
+          if (salto <= saltoMaxTrazo(slot)) {
+            continuarTrazo(slot, x, y);
+          } else {
+            terminarTrazo(slot);
+            empezarTrazo(slot, x, y);
           }
+        } else {
+          empezarTrazo(slot, x, y);
         }
         last[slot].x = x;
         last[slot].y = y;
+        interrupcionTrazo[slot] = null;
       } else {
         // Cargando: NO dibuja todavía y corta el trazo para no unir puntos.
         cursores[slot].style.opacity = '0.5';
-        last[slot].x = null;
-        last[slot].y = null;
+        cortarTrazo(slot);
       }
 
     } else if (gestoActual === 'borra') {
@@ -342,6 +391,8 @@ return; // este frame la mano se dedicó a la paleta
       // el anillo se llene (TIEMPO_CARGA_BORRADO_MS). Si se cierra antes,
       // se cancela la carga y no se borra nada.
       cursores[slot].style.display = 'none'; // en borrador no se muestra el puntero
+      // Si venía dibujando, esa línea termina acá (con su cola completa).
+      cortarTrazo(slot);
       // Al pasar a borrador, el puntero de dibujo vuelve a necesitar cargar
       // la próxima vez que se quiera dibujar.
       cargaDibujo[slot].start    = null;
@@ -356,8 +407,7 @@ return; // este frame la mano se dedicó a la paleta
       // Movemos el anillo de carga con la mano y actualizamos el relleno
       const anillo = anillosCarga[slot];
       anillo.svg.style.display = 'block';
-      anillo.svg.style.left = (x - CONFIG.RADIO_BORRADO) + 'px';
-      anillo.svg.style.top  = (y - CONFIG.RADIO_BORRADO) + 'px';
+      moverElemento(anillo.svg, x - CONFIG.RADIO_BORRADO, y - CONFIG.RADIO_BORRADO, false);
       anillo.progreso.setAttribute('stroke-dashoffset', anillo.C * (1 - cargaBorrador[slot].progreso));
 
       // ¿Se completó la carga? Recién acá se vuelve borrador de verdad
@@ -365,8 +415,7 @@ return; // este frame la mano se dedicó a la paleta
         anillo.svg.style.display = 'none';
         cursores[slot].style.display = 'none';
         cursorBorrador.style.display = 'block';
-        cursorBorrador.style.left    = x + 'px';
-        cursorBorrador.style.top     = y + 'px';
+        moverElemento(cursorBorrador, x, y, true);
 
         ctx.save();
         ctx.globalCompositeOperation = 'destination-out';
@@ -379,8 +428,7 @@ return; // este frame la mano se dedicó a la paleta
         last[slot].y = y;
       } else {
         // Todavía cargando: NO borra y cortamos el trazo.
-        last[slot].x = null;
-        last[slot].y = null;
+        cortarTrazo(slot);
       }
 
     } else {
@@ -392,14 +440,14 @@ return; // este frame la mano se dedicó a la paleta
       // dibujar/borrar), el puntero se ve blanco y casi transparente.
       cursores[slot].style.borderColor = 'white';
       cursores[slot].style.opacity = '0.3';
+      interrupcionTrazo[slot] = INTERRUPCION_GESTO; // al volver a dibujar, el empalme usa GAP_MAX
 
       // No cortamos la línea de golpe: toleramos unos frames con otro gesto
       // (parpadeo del reconocimiento). Recién tras MAX_FALTAS_DIBUJA cortamos
       // y, además, reseteamos la carga del puntero.
       faltasDibuja[slot]++;
       if (faltasDibuja[slot] > MAX_FALTAS_DIBUJA) {
-        last[slot].x = null;
-        last[slot].y = null;
+        cortarTrazo(slot);
         cargaDibujo[slot].start    = null;
         cargaDibujo[slot].progreso = 0;
       }
@@ -415,7 +463,7 @@ return; // este frame la mano se dedicó a la paleta
   // así queda por encima de los trazos y nunca se acumula.
   dibujarPaleta();
 
-  estado.textContent = paletaVisible ? 'Elegí un color' : 'Dibujando...';
+  ponerEstado(paletaVisible ? 'Elegí un color' : 'Dibujando...');
 }
 
 // INICIALIZAR MEDIAPIPE HANDS
@@ -433,12 +481,19 @@ hands.setOptions({
                                                             // trackeando una mano ya detectada
 });
 
-hands.onResults(onResults);
+// Sin ?debug se usa onResults directo: la medición no agrega nada al juego normal.
+hands.onResults(DEBUG_GESTOS ? onResultsMedido : onResults);
 
 // INICIALIZAR LA CÁMARA CON CAMERA UTILS
 const camera = new Camera(video, {
   onFrame: async () => {
+    if (!DEBUG_GESTOS) {
+      await hands.send({ image: video });
+      return;
+    }
+    const inicio = performance.now();
     await hands.send({ image: video });
+    registrarMedicion(performance.now() - inicio, msUltimoOnResults);
   },
   width: CONFIG.CAMARA_ANCHO,   // resolución del stream de la cámara
   height: CONFIG.CAMARA_ALTO    // 720p es suficiente para esta etapa
@@ -446,9 +501,9 @@ const camera = new Camera(video, {
 
 camera.start()
   .then(() => {
-    estado.textContent = 'Mostrá tu mano a la cámara';
+    ponerEstado('Mostrá tu mano a la cámara');
   })
   .catch((err) => {
-    estado.textContent = 'Error: ' + err.message;
+    ponerEstado('Error: ' + err.message);
     console.error('Error al iniciar la cámara:', err);
   });
