@@ -120,6 +120,51 @@ function actualizarDebugGestos(landmarks, gestoActual) {
   console.log('[dedos]', linea);
 }
 
+// Slots (manos) que NO recibieron detección este frame. Lo visual se esconde
+// enseguida, pero el trazo y la carga del puntero se conservan unos frames
+// (MAX_FRAMES_PERDIDOS): si la mano reaparece enseguida, la línea sigue.
+function actualizarSlotsSinDeteccion(slotsUsados) {
+  for (let slot = 0; slot < 4; slot++) {
+    if (!slotsUsados.has(slot)) {
+      cursores[slot].style.display = 'none';
+      // Sacamos los anillos de carga (borrador y dibujo) y cancelamos la carga
+      // del borrador si la mano dejó de verse antes de completarla.
+      anillosCarga[slot].svg.style.display = 'none';
+      cargaBorrador[slot].start    = null;
+      cargaBorrador[slot].progreso = 0;
+      faltasBorra[slot] = 0;
+      anillosDibujo[slot].svg.style.display = 'none';
+
+      framesPerdidos[slot]++;
+      // Un gesto de pausa previo manda: ese no se pisa con 'perdida'.
+      if (interrupcionTrazo[slot] !== INTERRUPCION_GESTO) interrupcionTrazo[slot] = INTERRUPCION_PERDIDA;
+      // Solo si pasó MUCHO tiempo sin verla, recién ahí cortamos el trazo y
+      // la "olvidamos" de verdad (así su slot queda libre para otra mano).
+      // Por unos frames no cortamos: así un parpadeo del modelo no parte la línea.
+      if (framesPerdidos[slot] > MAX_FRAMES_PERDIDOS) {
+        last[slot].x = null;
+        last[slot].y = null;
+        suavizado[slot].x = null;
+        suavizado[slot].y = null;
+        // También hay que volver a cargar el puntero para dibujar.
+        cargaDibujo[slot].start    = null;
+        cargaDibujo[slot].progreso = 0;
+        // La mano se fue de verdad: los frames de pulgar arriba no se acumulan
+        // de un gesto a otro (si no, dos gestitos cortos distintos arrancan).
+        thumbsupFrames[slot] = 0;
+      }
+    } else {
+      // Se la volvió a ver tras perderla: el suavizado arranca de nuevo desde
+      // la posición real, así no "arrastra" el puntero desde donde se perdió.
+      if (framesPerdidos[slot] > 0) {
+        suavizado[slot].x = null;
+        suavizado[slot].y = null;
+      }
+      framesPerdidos[slot] = 0;
+    }
+  }
+}
+
 function onResults(results) {
   // La capa de interfaz (paleta) se borra entera en cada frame y se vuelve a
   // dibujar: así no queda "pintada" encima del dibujo de los frames anteriores.
@@ -129,10 +174,11 @@ function onResults(results) {
   dibujarMenu();              
 
   if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
-    last.forEach(l => { l.x = null; l.y = null; });
-    suavizado.forEach(s => { s.x = null; s.y = null; });
-    cursores.forEach(c => c.style.display = 'none');
-    cursorBorrador.style.display = 'none'; // ← ACÁ
+    // Ningún slot recibió mano: el trazo NO se corta en el acto, pasa por la
+    // misma tolerancia de frames perdidos que con varias manos. Así un parpadeo
+    // de un frame del modelo no deja un hueco en la línea.
+    actualizarSlotsSinDeteccion(new Set());
+    cursorBorrador.style.display = 'none';
     cerrarPaleta(); // sin mano no hay puntero: el anillo tampoco queda colgado
     felicitacionesFrames = 0;
     felicitacionDisparada = false;
@@ -186,36 +232,7 @@ function onResults(results) {
   const { asignacion, slotsUsados } = emparejarManos(deteccionesCrudas);
 
   // 3) Slots que NO recibieron detección este frame
-  for (let slot = 0; slot < 4; slot++) {
-    if (!slotsUsados.has(slot)) {
-      cursores[slot].style.display = 'none';
-      // Sacamos los anillos de carga (borrador y dibujo) y cancelamos sus cargas
-      // si la mano dejó de verse antes de completarlas.
-      anillosCarga[slot].svg.style.display = 'none';
-      cargaBorrador[slot].start    = null;
-      cargaBorrador[slot].progreso = 0;
-      faltasBorra[slot] = 0;
-      anillosDibujo[slot].svg.style.display = 'none';
-      cargaDibujo[slot].start    = null;
-      cargaDibujo[slot].progreso = 0;
-
-      framesPerdidos[slot]++;
-      // Solo si pasó MUCHO tiempo sin verla, recién ahí cortamos el trazo y
-      // la "olvidamos" de verdad (así su slot queda libre para otra mano).
-      // Por unos frames no cortamos: así un parpadeo del modelo no parte la línea.
-      if (framesPerdidos[slot] > MAX_FRAMES_PERDIDOS) {
-        last[slot].x = null;
-        last[slot].y = null;
-        suavizado[slot].x = null;
-        suavizado[slot].y = null;
-        // La mano se fue de verdad: los frames de pulgar arriba no se acumulan
-        // de un gesto a otro (si no, dos gestitos cortos distintos arrancan).
-        thumbsupFrames[slot] = 0;
-      }
-    } else {
-      framesPerdidos[slot] = 0; // se la volvió a ver, resetea el contador
-    }
-  }
+  actualizarSlotsSinDeteccion(slotsUsados);
 
   // 4) Procesamos cada mano detectada usando su SLOT, no su índice crudo de MediaPipe
   results.multiHandLandmarks.forEach((landmarks, idxDet) => {
@@ -357,9 +374,10 @@ return; // este frame la mano se dedicó a la paleta
         cursores[slot].style.opacity = '1';
         if (last[slot].x !== null) {
           const salto = Math.hypot(last[slot].x - x, last[slot].y - y);
-          // Si la mano reapareció MUY lejos de donde estaba, no unimos con un
-          // garabato largo: empezamos una línea nueva donde está ahora.
-          if (salto <= GAP_MAX) {
+          // Si la mano volvió MUY lejos de donde estaba, no unimos con un
+          // garabato largo: empezamos una línea nueva donde está ahora. El
+          // límite depende de qué interrumpió el trazo (ver saltoMaxTrazo).
+          if (salto <= saltoMaxTrazo(slot)) {
             ctx.beginPath();
             ctx.moveTo(last[slot].x, last[slot].y);
             ctx.lineTo(x, y);
@@ -372,6 +390,7 @@ return; // este frame la mano se dedicó a la paleta
         }
         last[slot].x = x;
         last[slot].y = y;
+        interrupcionTrazo[slot] = null;
       } else {
         // Cargando: NO dibuja todavía y corta el trazo para no unir puntos.
         cursores[slot].style.opacity = '0.5';
@@ -433,6 +452,7 @@ return; // este frame la mano se dedicó a la paleta
       // dibujar/borrar), el puntero se ve blanco y casi transparente.
       cursores[slot].style.borderColor = 'white';
       cursores[slot].style.opacity = '0.3';
+      interrupcionTrazo[slot] = INTERRUPCION_GESTO; // al volver a dibujar, el empalme usa GAP_MAX
 
       // No cortamos la línea de golpe: toleramos unos frames con otro gesto
       // (parpadeo del reconocimiento). Recién tras MAX_FALTAS_DIBUJA cortamos

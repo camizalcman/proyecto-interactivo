@@ -62,9 +62,15 @@ const CONFIG = {
   MAX_FALTAS_BORRA: 4,
 
   // Distancia máxima (px) entre el último punto y el nuevo para "empalmar" el
-  // trazo cuando la mano se perdió y reapareció. Si reaparece más lejos, se
-  // empieza una línea nueva en vez de unir con un garabato largo.
+  // trazo cuando hubo una interrupción (la mano se perdió unos frames o hizo
+  // otro gesto). Si reaparece más lejos, se empieza una línea nueva en vez de
+  // unir con un garabato largo.
   GAP_MAX: 90,
+
+  // Lo mismo pero mientras la mano se sigue SIN interrupciones: ahí un salto
+  // grande es solo un movimiento rápido y se une siempre. Este límite alto solo
+  // frena un error grosero del modelo (la mano "teletransportada").
+  SALTO_MAX_CONTINUO: 250,
 
   UMBRAL_MAX_DISTANCIA: 250, // px. Si nada quedó tan cerca, se considera mano nueva
 

@@ -128,6 +128,21 @@ const MAX_FALTAS_BORRA = CONFIG.MAX_FALTAS_BORRA;
 // cuando la mano se perdió y reapareció (GAP_MAX en config.js).
 const GAP_MAX = CONFIG.GAP_MAX;
 
+// Qué interrumpió el trazo desde el último punto dibujado, por mano. Decide
+// el salto máximo con el que se vuelve a unir la línea:
+//   null      → la mano se siguió sin cortes       → CONFIG.SALTO_MAX_CONTINUO
+//   'perdida' → el modelo no la vio unos frames    → CONFIG.SALTO_MAX_CONTINUO
+//               (la mano siguió moviéndose; es un parpadeo, no un corte)
+//   'gesto'   → hizo otro gesto (p. ej. ✌️ para    → GAP_MAX, como siempre:
+//               moverse sin dibujar)                 ese gesto es para no marcar
+const INTERRUPCION_PERDIDA = 'perdida';
+const INTERRUPCION_GESTO   = 'gesto';
+const interrupcionTrazo = [null, null, null, null];
+
+function saltoMaxTrazo(slot) {
+  return interrupcionTrazo[slot] === INTERRUPCION_GESTO ? GAP_MAX : CONFIG.SALTO_MAX_CONTINUO;
+}
+
 // ──────────────────────────────────────────────────────────────
 // EMPAREJAMIENTO DE MANOS ENTRE FRAMES
 // MediaPipe no garantiza que el índice de una mano se mantenga
