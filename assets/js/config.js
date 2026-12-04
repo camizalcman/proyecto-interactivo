@@ -117,6 +117,14 @@ const CONFIG = {
   // acepta pulgares más doblados.
   PULGAR_RECTITUD_MIN: 0.85,
 
+  // Cuánto tiene que sobresalir la punta del pulgar por encima del puño, en
+  // "palmas" (largo muñeca → nudillo del medio). Evita que el puño cerrado con
+  // el pulgar apoyado arranque el cronómetro. Subirlo exige un pulgar más
+  // levantado; bajarlo lo hace más fácil. Con ?debug se ve el valor en vivo
+  // ("sobresale"): conviene que el pulgar arriba dé bastante más que esto y el
+  // puño cerrado bastante menos.
+  PULGAR_SOBRESALE_MIN: 0.25,
+
   // Frames seguidos con el gesto de "L" (pulgar arriba + índice estirado,
   // resto doblado) para frenar el cronómetro y mostrar "¡Felicitaciones!".
   // Mismo criterio anti-falsos-positivos.

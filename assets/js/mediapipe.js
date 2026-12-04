@@ -113,6 +113,7 @@ function actualizarDebugGestos(landmarks, gestoActual) {
     + `doblados ${dedosClaramenteDoblados(landmarks).map(v => v ? 1 : 0).join('')}  `
     + `estirado ${pulgarEstirado(landmarks) ? 1 : 0}  `
     + `arriba ${pulgarApuntaArriba(landmarks) ? 1 : 0}  `
+    + `sobresale ${pulgarSobresale(landmarks).toFixed(1)}  `
     + `->  ${gestoActual}`;
   if (linea === debugUltimaLinea) return; // sólo escribo si cambió algo
   debugUltimaLinea = linea;

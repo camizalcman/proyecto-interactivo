@@ -98,6 +98,28 @@ function pulgarEstirado(landmarks) {
   return dist3D(mcp, punta) > largoTramos * CONFIG.PULGAR_RECTITUD_MIN;
 }
 
+// ¿Cuánto SOBRESALE la punta del pulgar por encima del puño? Devuelve la
+// altura de la punta sobre el punto más alto de los otros cuatro dedos
+// (landmarks 5 a 20), medida en "palmas" (muñeca → nudillo del medio), así
+// no depende de lo cerca que esté la mano de la cámara.
+//   Pulgar arriba de verdad  → ~0,4 o más (la punta queda muy por encima)
+//   Puño con el pulgar apoyado sobre el índice → cerca de 0 o negativo
+// Las x de MediaPipe vienen normalizadas al ancho y las y al alto: se pasan a
+// la misma escala con la proporción de la cámara antes de medir la palma.
+const PROPORCION_CAMARA = CONFIG.CAMARA_ANCHO / CONFIG.CAMARA_ALTO;
+
+function pulgarSobresale(landmarks) {
+  let arribaDelPuno = Infinity; // la y más chica = el punto más alto
+  for (let i = 5; i <= 20; i++) arribaDelPuno = Math.min(arribaDelPuno, landmarks[i].y);
+
+  const muneca = landmarks[0];
+  const nudMedio = landmarks[9];
+  const palma = Math.hypot((nudMedio.x - muneca.x) * PROPORCION_CAMARA, nudMedio.y - muneca.y);
+  if (palma < 1e-6) return 0;
+
+  return (arribaDelPuno - landmarks[4].y) / palma;
+}
+
 // El pulgar tiene que apuntar HACIA ARRIBA en la pantalla:
 //  1) la dirección del pulgar (2→4) es más vertical que horizontal, y hacia arriba
 //     (en la imagen la y crece hacia abajo);
@@ -173,6 +195,12 @@ function pulgarArriba(landmarks) {
 
   // 3) El pulgar hacia arriba en la pantalla.
   if (!pulgarApuntaArriba(landmarks)) return false;
+
+  // 3b) La punta SOBRESALE bien por encima del puño. Es lo que distingue el
+  //     pulgar arriba del puño cerrado con el pulgar apoyado sobre el índice:
+  //     ese pulgar también puede quedar recto y algo hacia arriba, pero su
+  //     punta apenas asoma por encima de los nudillos.
+  if (pulgarSobresale(landmarks) < CONFIG.PULGAR_SOBRESALE_MIN) return false;
 
   // 4) La punta del pulgar debe quedar más lejos del nudillo del índice (5) que
   //    la IP (3): si quedó pegada al índice, es "índice levantado", no pulgar arriba.
