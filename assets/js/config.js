@@ -41,9 +41,16 @@ const CONFIG = {
   // antes, no dibuja.
   TIEMPO_CARGA_DIBUJO_MS: 500, // 0.5 segundos
 
-  // SUAVIZADO: 0 = sin suavizado (crudo, más preciso pero tembloroso),
-  // 1 = muy suavizado (más estable pero con lag).
-  FACTOR_SUAVIZADO: 0.4,
+  // SUAVIZADO DEL PUNTERO (filtro "One Euro", ver manos.js): suaviza mucho
+  // con el dedo casi quieto y poco cuando se mueve rápido.
+  // - FILTRO_CORTE_MIN: suavizado con el dedo quieto. Más bajo = menos
+  //   temblor pero el puntero "arranca" más tarde. (Hz)
+  // - FILTRO_BETA: cuánto se afloja el suavizado con la velocidad. Más alto =
+  //   menos retraso en movimientos rápidos, pero algo más de temblor.
+  // - FILTRO_CORTE_VELOCIDAD: suavizado de la velocidad medida. (Hz)
+  FILTRO_CORTE_MIN: 1.5,
+  FILTRO_BETA: 0.02,
+  FILTRO_CORTE_VELOCIDAD: 1.0,
 
   // CONTADOR DE FRAMES PERDIDOS POR MANO: si una mano deja de detectarse
   // por culpa de una oclusión momentánea (ej: se cruza con otra mano),

@@ -230,18 +230,13 @@ function onResults(results) {
   actualizarSlotsSinDeteccion(slotsUsados);
 
   // 4) Procesamos cada mano detectada usando su SLOT, no su índice crudo de MediaPipe
+  const ahoraFrame = performance.now(); // el filtro necesita el tiempo entre frames
   results.multiHandLandmarks.forEach((landmarks, idxDet) => {
     const slot = asignacion[idxDet];
     const { x: xCrudo, y: yCrudo } = deteccionesCrudas[idxDet];
 
-    // SUAVIZADO
-    if (suavizado[slot].x === null) {
-      suavizado[slot].x = xCrudo;
-      suavizado[slot].y = yCrudo;
-    } else {
-      suavizado[slot].x = suavizado[slot].x * FACTOR_SUAVIZADO + xCrudo * (1 - FACTOR_SUAVIZADO);
-      suavizado[slot].y = suavizado[slot].y * FACTOR_SUAVIZADO + yCrudo * (1 - FACTOR_SUAVIZADO);
-    }
+    // SUAVIZADO adaptativo (filtro One Euro, en manos.js)
+    suavizarPosicion(slot, xCrudo, yCrudo, ahoraFrame);
 
     const x = suavizado[slot].x;
     const y = suavizado[slot].y;

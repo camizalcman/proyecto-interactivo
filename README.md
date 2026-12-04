@@ -139,7 +139,7 @@ Todo se ajusta desde un solo lugar: `assets/js/config.js`. Algunos ejemplos:
 - `MAX_MANOS: 1` → cantidad de manos rastreadas.
 - `COLORES` / `PALETA_*` → paleta (radio de cada color, distancia al puntero, tolerancia, margen contra los bordes).
 - `CRONOMETRO_SEGUNDOS` → duración por defecto del cronómetro.
-- `GROSOR_TRAZO`, `RADIO_BORRADO`, `FACTOR_SUAVIZADO` → dibujo.
+- `GROSOR_TRAZO`, `RADIO_BORRADO`, `FILTRO_CORTE_MIN`, `FILTRO_BETA` → dibujo (los `FILTRO_*` ajustan el suavizado del puntero).
 - `TIEMPO_CARGA_*_MS` → tiempo de carga del puntero/borrador.
 - `FRAMES_PULGAR_ARRIBA`, `FRAMES_FELICITACION`, `FRAMES_GESTO_PALETA`, `MAX_FALTAS_PALETA`, `COSENO_MAX_GESTO_L` → sensibilidad de los gestos.
 - `PALETA_TIMEOUT_MS` → cuánto tiempo queda abierta la paleta sin elegir color.

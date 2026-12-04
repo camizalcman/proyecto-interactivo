@@ -128,7 +128,60 @@ const suavizado = [
   { x: null, y: null },
   { x: null, y: null },
 ];
-const FACTOR_SUAVIZADO = CONFIG.FACTOR_SUAVIZADO; // 0 = sin suavizado (crudo), 1 = muy suavizado (más lag)
+
+// ─────────────────────────────────────────────────────────────
+// FILTRO "ONE EURO" (suavizado adaptativo)
+// Un suavizado fijo obliga a elegir: mucho suavizado = trazo prolijo pero que
+// llega tarde y achica las curvas rápidas; poco = rápido pero tembloroso.
+// Este filtro ajusta el suavizado según la VELOCIDAD del dedo:
+//   - casi quieto → suaviza mucho (se va el temblor del modelo);
+//   - rápido      → suaviza poco (el trazo sigue al dedo sin retraso).
+// Parámetros en config.js (FILTRO_*). Referencia: Casiez et al., "1€ Filter".
+// ─────────────────────────────────────────────────────────────
+// Velocidad filtrada (px/s) e instante del último frame, por mano.
+const filtroMovimiento = [];
+for (let i = 0; i < 4; i++) filtroMovimiento.push({ vx: 0, vy: 0, ms: 0 });
+
+// Cuánto se acerca la posición filtrada a la nueva en un frame (0 a 1), para
+// una frecuencia de corte (Hz) y el tiempo entre frames (s). Corte más alto →
+// alfa más cerca de 1 → menos suavizado.
+function alfaFiltro(corteHz, dt) {
+  const tau = 1 / (2 * Math.PI * corteHz);
+  return 1 / (1 + tau / dt);
+}
+
+// Actualiza suavizado[slot] con la posición cruda (x, y) medida en ahoraMs.
+function suavizarPosicion(slot, x, y, ahoraMs) {
+  const s = suavizado[slot];
+  const f = filtroMovimiento[slot];
+
+  if (s.x === null) { // primera posición (o la mano se perdió): arranca acá
+    s.x = x;
+    s.y = y;
+    f.vx = 0;
+    f.vy = 0;
+    f.ms = ahoraMs;
+    return;
+  }
+
+  // Tiempo real entre frames (MediaPipe no siempre llega a los mismos fps).
+  // Con un mínimo, para no dividir por cero si llegan dos frames juntos.
+  const dt = Math.max((ahoraMs - f.ms) / 1000, 1 / 240);
+  f.ms = ahoraMs;
+
+  // Velocidad del dedo, también suavizada (si no, el propio temblor parecería
+  // movimiento y el filtro dejaría de suavizar).
+  const aV = alfaFiltro(CONFIG.FILTRO_CORTE_VELOCIDAD, dt);
+  f.vx += aV * ((x - s.x) / dt - f.vx);
+  f.vy += aV * ((y - s.y) / dt - f.vy);
+  const velocidad = Math.hypot(f.vx, f.vy);
+
+  // A más velocidad, más alta la frecuencia de corte → menos suavizado.
+  const corte = CONFIG.FILTRO_CORTE_MIN + CONFIG.FILTRO_BETA * velocidad;
+  const a = alfaFiltro(corte, dt);
+  s.x += a * (x - s.x);
+  s.y += a * (y - s.y);
+}
 
 // CONTADOR DE FRAMES PERDIDOS POR MANO: si una mano deja de detectarse
 // por culpa de una oclusión momentánea (ej: se cruza con otra mano),
